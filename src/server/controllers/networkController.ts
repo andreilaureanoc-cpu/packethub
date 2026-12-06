@@ -1,5 +1,4 @@
 import type { Request, Response } from "express";
-import type { TLSSocket } from "node:tls";
 import {
   obterEstadoCaptura,
   obterOpcoesCaptura,
@@ -20,31 +19,11 @@ import {
   validarCampos,
 } from "./httpController.js";
 
-function requisicaoSegura(request: Request): boolean {
-  const endereco = request.socket.remoteAddress || "";
-  const local =
-    endereco === "::1" ||
-    endereco === "127.0.0.1" ||
-    endereco.startsWith("127.") ||
-    endereco.startsWith("::ffff:127.");
-  const tlsDireto = Boolean((request.socket as TLSSocket).encrypted);
-  const tlsProxy =
-    process.env.TRUST_PROXY === "true" &&
-    request.headers["x-forwarded-proto"] === "https";
-  return local || tlsDireto || tlsProxy;
-}
-
 function autorizarControleCaptura(request: Request): void {
   if (!obterOpcoesCaptura().enabled) {
     throw new HttpError(
       503,
       "Captura desativada. Configure tcpdump e uma interface autorizada no servidor.",
-    );
-  }
-  if (!requisicaoSegura(request)) {
-    throw new HttpError(
-      403,
-      "O controle remoto da captura exige HTTPS.",
     );
   }
 }
@@ -62,7 +41,7 @@ export async function controlarEstadoCaptura(
   response: Response,
 ): Promise<void> {
   if (request.method !== "GET") metodoNaoPermitido("GET");
-  responderJson(response, 200, await obterEstadoCaptura());
+  responderJson(response, 200, await obterEstadoCaptura(response.locals.authUser.id));
 }
 
 export async function iniciarCaptura(
@@ -94,7 +73,7 @@ export async function iniciarCaptura(
     throw new HttpError(400, "O limite deve estar entre 1 e 1000 pacotes.");
   }
   try {
-    responderJson(response, 200, await iniciarTcpdump(interfaceRede, filtro, limite));
+    responderJson(response, 200, await iniciarTcpdump(response.locals.authUser.id, interfaceRede, filtro, limite));
   } catch (erro) {
     if (erro instanceof TcpdumpFilterError) {
       throw new HttpError(400, erro.message);
@@ -112,7 +91,7 @@ export async function pararCaptura(
 ): Promise<void> {
   if (request.method !== "POST") metodoNaoPermitido("POST");
   autorizarControleCaptura(request);
-  responderJson(response, 200, await pararTcpdump());
+  responderJson(response, 200, await pararTcpdump(response.locals.authUser.id));
 }
 
 export async function controlarCamadas(
